@@ -12,4 +12,4 @@ target_compile_options(copy-tool-cli PRIVATE
 	$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall;-Wextra;-Werror>
 )
 
-# TODO: Add tests and install targets if needed.
+
