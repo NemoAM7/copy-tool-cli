@@ -5,7 +5,9 @@
 # Add source to this project's executable.
 add_executable (copy-tool-cli "copy-tool-cli.cpp" "copy-tool-cli.h")
 
-target_compile_features(copy-tool-cli PRIVATE cxx_std_20)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON) 
+set(CMAKE_CXX_EXTENSIONS OFF) 
 
 find_package(Boost REQUIRED COMPONENTS program_options)
 target_link_libraries(copy-tool-cli PRIVATE Boost::program_options)
