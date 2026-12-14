@@ -5,11 +5,138 @@
 #include <boost/program_options.hpp>
 #include <filesystem>
 #include <string>
+#include <fstream>
+#include <thread>
+#include <mutex>
+#include <array>
+#include <iostream>
+#include <optional>
+#include <condition_variable>
 
 namespace fs = std::filesystem;
 namespace po = boost::program_options;
 
-int main(int argc, char *argv[])
+constexpr std::size_t buffer_size = 4;
+constexpr std::size_t chunk_size = 1024 * 32;
+
+
+template <size_t capacity>
+class Queue {
+public:
+	Queue() = default;
+	Queue(const Queue&) = delete;
+	Queue& operator=(const Queue&) = delete;
+
+	bool push(std::vector<char>& chunk) {
+		std::unique_lock lock(mtx);
+		cv.wait(lock, [this]() { return count != capacity || is_aborted; });
+
+		if (is_aborted) return false;
+
+		chunk.swap(buffer_[head]);
+		count++;
+		head = (head + 1) % capacity;
+
+		lock.unlock();
+		cv.notify_all();
+
+		return true;
+	}
+
+	bool pop(std::vector<char>& chunk) {
+		std::unique_lock lock(mtx);
+		cv.wait(lock, [this]() { return count != 0 || is_aborted || is_finished; });
+
+		if (is_aborted || (is_finished && count == 0)) return false;
+
+		chunk.swap(buffer_[tail]);
+		count--;
+		tail = (tail + 1) % capacity;
+
+		lock.unlock();
+		cv.notify_all();
+
+		return true;
+	}
+
+	void finish() {
+		std::unique_lock lock(mtx);
+
+		is_finished = true;
+		lock.unlock();
+		cv.notify_all();
+	}
+	void abort() {
+		std::unique_lock lock(mtx);
+		is_aborted = true;
+		lock.unlock();
+		cv.notify_all();
+	}
+
+	bool isFinished() const {
+		std::unique_lock lock(mtx);
+		return is_finished;
+	}
+
+	bool isAborted() const {
+		std::unique_lock lock(mtx);
+		return is_aborted;
+	}
+
+private:
+	std::size_t count = 0;
+	std::vector<std::vector<char>> buffer_{ buffer_size, std::vector<char>(chunk_size)};
+	std::size_t head = 0;
+	std::size_t tail = 0;
+
+	bool is_aborted{ false };
+	bool is_finished{ false };
+	mutable std::mutex mtx;
+	std::condition_variable cv;
+};
+
+
+void reader(const fs::path& src, Queue<buffer_size>& buffer) {
+	std::ifstream inFile(src, std::ios::binary);
+
+	if (!inFile.is_open()) {
+		buffer.abort();
+		std::cerr << "Failed to open source path \"" << src.string() << "\"" << '\n';
+		return;
+	}
+	
+	std::vector<char> ch(chunk_size);
+	while (inFile.read(ch.data(), ch.size()) || inFile.gcount() > 0) {
+		//std::cout << "READ" << std::endl;
+		//for (int i = 0; i < ch.size(); i++) {
+		//	std::cout << ch[i];
+		//}
+		if(!buffer.push(ch)) break;
+	}
+	buffer.finish();
+}
+
+void writer(const fs::path& dst, Queue<buffer_size>& buffer) {
+	std::ofstream outFile(dst, std::ios::binary);
+	if (!outFile.is_open()) {
+		buffer.abort();
+		std::cerr << "Failed to open destination path \"" << dst.string() << "\"" << '\n';
+		return;
+	}
+
+	std::vector<char> ch;
+	while (buffer.pop(ch)) {
+		//std::cout << "WRITE" << std::endl;
+		//for (int i = 0; i < ch.size(); i++) {
+		//	std::cout << ch[i];
+		//}
+		outFile.write(ch.data(), ch.size());
+	}
+
+	buffer.finish();
+}
+
+int main(int argc, char* argv[])
 {
 	po::options_description visible("Options");
 	visible.add_options()
@@ -65,5 +192,12 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 
+	Queue<buffer_size> buffer;
+
+	std::thread rthread(reader, std::ref(src), std::ref(buffer));
+	std::thread wthread(writer, std::ref(dst), std::ref(buffer));
+	wthread.join();
+	rthread.join();
+	if (buffer.isAborted()) return 1;
 	return 0;
 }
