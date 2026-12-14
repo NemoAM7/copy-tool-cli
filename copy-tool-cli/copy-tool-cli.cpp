@@ -132,12 +132,9 @@ void writer(const fs::path& dst, Queue<buffer_size>& buffer) {
 		//}
 		outFile.write(ch.data(), ch.size());
 	}
-
-	buffer.finish();
 }
 
-int main(int argc, char* argv[])
-{
+std::optional<std::pair<fs::path, fs::path>> cli_options(int argc, char* argv[]) {
 	po::options_description visible("Options");
 	visible.add_options()
 		("help,h", "show this help message");
@@ -162,7 +159,7 @@ int main(int argc, char* argv[])
 		if (vm.count("help")) {
 			std::cout << "Usage: " << argv[0] << " [options] <source> <destination>\n"
 				<< visible << '\n';
-			return 0;
+			return std::nullopt;
 		}
 		po::notify(vm);
 	}
@@ -170,7 +167,7 @@ int main(int argc, char* argv[])
 		std::cerr << "Error: " << e.what() << '\n'
 			<< "Usage: " << argv[0] << " [options] <source> <destination>\n"
 			<< visible << '\n';
-		return 1;
+		return std::nullopt;
 	}
 
 	fs::path cwd = fs::current_path();
@@ -179,19 +176,23 @@ int main(int argc, char* argv[])
 
 	if (!fs::exists(src)) {
 		std::cerr << "Source path \"" << src.string() << "\" doesn't exist" << '\n';
-		return 1;
+		return std::nullopt;
 	}
 
 	if (!fs::is_regular_file(src)) {
 		std::cerr << "Source path \"" << src.string() << "\" is not a regular file" << '\n';
-		return 1;
+		return std::nullopt;
 	}
 
 	if (fs::exists(dst)) {
 		std::cerr << "Destination path \"" << dst.string() << "\" already exists" << '\n';
-		return 1;
+		return std::nullopt;
 	}
 
+	return std::pair{src, dst};
+}
+
+int copier(const fs::path& src, const fs::path& dst) {
 	Queue<buffer_size> buffer;
 
 	std::thread rthread(reader, std::ref(src), std::ref(buffer));
@@ -200,4 +201,15 @@ int main(int argc, char* argv[])
 	rthread.join();
 	if (buffer.isAborted()) return 1;
 	return 0;
+}
+
+
+int main(int argc, char* argv[])
+{
+	auto paths = cli_options(argc, argv);
+
+	if (paths == std::nullopt) return 1;
+	auto& [src, dst] = paths.value();
+
+	return copier(src, dst);
 }
