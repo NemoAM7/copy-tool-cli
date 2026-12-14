@@ -12,4 +12,4 @@ endif()
 project ("copy-tool-cli")
 
 # Include sub-projects.
-add_subdirectory ("copy-tool-cli")
+add_subdirectory ("src")

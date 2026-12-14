@@ -3,11 +3,12 @@
 #
 
 # Add source to this project's executable.
-add_executable (copy-tool-cli "copy-tool-cli.cpp" "copy-tool-cli.h")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON) 
 set(CMAKE_CXX_EXTENSIONS OFF) 
+
+add_executable (copy-tool-cli "main.cpp"  "config.h" "cli_options.cpp" "cli_options.h" "bounded_queue.h" "copier.h" "reader.h" "writer.h" "reader.cpp" "writer.cpp" "copier.cpp")
 
 find_package(Boost REQUIRED COMPONENTS program_options)
 target_link_libraries(copy-tool-cli PRIVATE Boost::program_options)
