@@ -27,13 +27,15 @@ public:
 	Queue(const Queue&) = delete;
 	Queue& operator=(const Queue&) = delete;
 
-	bool push(std::vector<char>& chunk) {
+	bool push(std::vector<char>& chunk, const std::streamsize& chunk_sz) {
 		std::unique_lock lock(mtx);
 		cv.wait(lock, [this]() { return count != capacity || is_aborted; });
 
 		if (is_aborted) return false;
 
-		chunk.swap(buffer_[head]);
+		buffer_[head].first = chunk_sz;
+		chunk.swap(buffer_[head].second);
+
 		count++;
 		head = (head + 1) % capacity;
 
@@ -43,13 +45,15 @@ public:
 		return true;
 	}
 
-	bool pop(std::vector<char>& chunk) {
+	bool pop(std::vector<char>& chunk, std::streamsize& chunk_sz) {
 		std::unique_lock lock(mtx);
 		cv.wait(lock, [this]() { return count != 0 || is_aborted || is_finished; });
 
 		if (is_aborted || (is_finished && count == 0)) return false;
 
-		chunk.swap(buffer_[tail]);
+		chunk_sz = buffer_[tail].first;
+		chunk.swap(buffer_[tail].second);
+		
 		count--;
 		tail = (tail + 1) % capacity;
 
@@ -85,7 +89,7 @@ public:
 
 private:
 	std::size_t count = 0;
-	std::vector<std::vector<char>> buffer_{ buffer_size, std::vector<char>(chunk_size)};
+	std::vector<std::pair<std::streamsize, std::vector<char>>> buffer_{ buffer_size, std::pair<std::streamsize, std::vector<char>>{0, std::vector<char>(chunk_size)} };
 	std::size_t head = 0;
 	std::size_t tail = 0;
 
@@ -106,12 +110,14 @@ void reader(const fs::path& src, Queue<buffer_size>& buffer) {
 	}
 	
 	std::vector<char> ch(chunk_size);
+	std::streamsize chunk_sz;
 	while (inFile.read(ch.data(), ch.size()) || inFile.gcount() > 0) {
 		//std::cout << "READ" << std::endl;
 		//for (int i = 0; i < ch.size(); i++) {
 		//	std::cout << ch[i];
 		//}
-		if(!buffer.push(ch)) break;
+		chunk_sz = inFile.gcount();
+		if(!buffer.push(ch, chunk_sz)) break;
 	}
 	buffer.finish();
 }
@@ -125,12 +131,13 @@ void writer(const fs::path& dst, Queue<buffer_size>& buffer) {
 	}
 
 	std::vector<char> ch;
-	while (buffer.pop(ch)) {
+	std::streamsize chunk_sz;
+	while (buffer.pop(ch, chunk_sz)) {
 		//std::cout << "WRITE" << std::endl;
 		//for (int i = 0; i < ch.size(); i++) {
 		//	std::cout << ch[i];
 		//}
-		outFile.write(ch.data(), ch.size());
+		outFile.write(ch.data(), chunk_sz);
 	}
 }
 
@@ -199,6 +206,7 @@ int copier(const fs::path& src, const fs::path& dst) {
 	std::thread wthread(writer, std::ref(dst), std::ref(buffer));
 	wthread.join();
 	rthread.join();
+	
 	if (buffer.isAborted()) return 1;
 	return 0;
 }
