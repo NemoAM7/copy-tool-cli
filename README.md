@@ -36,7 +36,7 @@ A small C++20 command-line file copy tool. One thread reads the source file in c
 
    Or open the folder in Visual Studio, select **x64 Debug**, and build.
 
-The executable is `out/build/x64-debug/copy-tool-cli/copy-tool-cli.exe`.
+The executable is `out/build/x64-debug/src/copy-tool-cli.exe`.
 
 ## Usage
 
@@ -66,7 +66,7 @@ Exit codes: `0` success, `1` error.
 Copy a file, then compare hashes of the source and the copy. They must be identical:
 
 ```powershell
-.\out\build\x64-debug\copy-tool-cli\copy-tool-cli.exe src.bin dst.bin
+.\out\build\x64-debug\src\copy-tool-cli.exe src.bin dst.bin
 (Get-FileHash src.bin).Hash -eq (Get-FileHash dst.bin).Hash
 ```
 
@@ -82,7 +82,16 @@ Sizes worth trying: 0 bytes, 1 byte, one byte either side of the chunk size (327
 
 ## Project layout
 
-- `copy-tool-cli/copy-tool-cli.cpp`: queue, reader, writer, argument parsing and entry point
-- `conanfile.txt`: dependencies (Boost, only `program_options` is built)
-- `CMakePresets.json`: build presets
-- `out/`: generated files, do not commit
+```
+src/
+  main.cpp           entry point
+  cli_options.*      argument parsing and validation (the only place that uses Boost)
+  copier.*           starts the reader and writer threads and joins them
+  reader.*           reader thread: source file -> queue
+  writer.*           writer thread: queue -> destination file
+  bounded_queue.h    blocking, thread-safe ring buffer (header-only template)
+  config.h           chunk size and queue depth
+conanfile.txt        dependencies (Boost, only program_options is built)
+CMakePresets.json    build presets
+out/                 generated files, do not commit
+```
