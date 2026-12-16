@@ -61,25 +61,6 @@ Exit codes: `0` success, `1` error.
 - When the reader reaches end of file it marks the queue finished; the writer drains what is left and stops.
 - If either thread cannot open its file, the queue is aborted and both threads stop.
 
-## Testing
-
-Copy a file, then compare hashes of the source and the copy. They must be identical:
-
-```powershell
-.\out\build\x64-debug\src\copy-tool-cli.exe src.bin dst.bin
-(Get-FileHash src.bin).Hash -eq (Get-FileHash dst.bin).Hash
-```
-
-Sizes worth trying: 0 bytes, 1 byte, one byte either side of the chunk size (32767, 32768, 32769), and a large file.
-
-## Known limitations
-
-- `--help` currently exits with code 1.
-- Read and write errors after the files are opened (for example a full disk) are not detected.
-- A failed copy can leave an empty destination file behind.
-- Chunk size is 32 KB and the queue depth is 4; both are compile-time constants.
-- Windows and MSVC only for now.
-
 ## Project layout
 
 ```
