@@ -93,14 +93,6 @@ out\build\x64-release\src\copy-tool-cli.exe -b big.bin out1.bin
 
 Use a Release build and a file of at least 0.5 GB. A single run is only a rough indication: the standard-library copy runs first and warms the OS file cache, and one sample is noisy. For conclusions, repeat several runs, alternate the order, and compare medians. Chunk size and queue depth (`src/config.h`) are the parameters to vary.
 
-## Known limitations
-
-- `--help` currently exits with code 1.
-- A read that ends early without the stream reporting an error (a truncated read) is not detected; the byte count is not checked against the file size.
-- A failed copy can leave a partial or empty destination file behind.
-- Chunk size is 32 KB and the queue depth is 4; both are compile-time constants.
-- Windows and MSVC only for now.
-- `-b` runs both copies in one process and is not a rigorous benchmark.
 
 ## Project layout
 
