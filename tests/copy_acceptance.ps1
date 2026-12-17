@@ -5,7 +5,7 @@ param (
 $TempDir = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath ([IO.Path]::GetRandomFileName())
 $counter = 0
 
-$Exe = Join-Path $PSScriptRoot "..\out\build\x64-debug\src\copy-tool-cli.exe"
+$Exe = Join-Path $PSScriptRoot "..\out\build\x64-release\src\copy-tool-cli.exe"
 
 if (-not (Test-Path $Exe)) {
 	Write-Host "ERROR: Executable not found at $Exe. Build the project first." -ForegroundColor Red
@@ -48,7 +48,11 @@ try{
 		@{ Name = "empty"; Size = 0}
 		@{ Name = "normal"; Size = 7000000}
 		@{ Name = "small"; Size = 1000}
-
+		@{ Name = "small2"; Size = 1}
+		@{ Name = "small3"; Size = 32767}
+		@{ Name = "small4"; Size = 32768}
+		@{ Name = "small5"; Size = 32769}
+		@{ Name = "small6"; Size = 131073}
 	)
 	
 	$Rng = [System.Random]::new()
@@ -75,7 +79,7 @@ try{
 		} 
 		else {
 			Write-Host "Error: $SourceFile is invalid path." -ForegroundColor Red
-			$counter++
+			$script:counter++
 		}
 	}
 }

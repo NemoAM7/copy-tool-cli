@@ -5,4 +5,4 @@
 #include <filesystem>
 
 
-void writer(const std::filesystem::path& dst, Queue<buffer_size>& buffer);
+void writer(const std::filesystem::path& dst, Queue<buffer_size>& buffer, std::exception_ptr& eptr);

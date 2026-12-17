@@ -6,9 +6,10 @@
 namespace fs = std::filesystem;
 namespace po = boost::program_options;
 
-std::optional<std::pair<fs::path, fs::path>> cli_options(int argc, char* argv[]) {
+std::optional<Options> cli_options(int argc, char* argv[]) {
 	po::options_description visible("Options");
 	visible.add_options()
+		("benchmark,b", "use std::filesystem::copy")
 		("help,h", "show this help message");
 
 	po::options_description hidden("Positional");
@@ -22,6 +23,7 @@ std::optional<std::pair<fs::path, fs::path>> cli_options(int argc, char* argv[])
 	po::positional_options_description positional;
 	positional.add("source", 1);
 	positional.add("destination", 1);
+	bool benchmark = false;
 
 	po::variables_map vm;
 	try {
@@ -33,6 +35,11 @@ std::optional<std::pair<fs::path, fs::path>> cli_options(int argc, char* argv[])
 				<< visible << '\n';
 			return std::nullopt;
 		}
+
+		if (vm.count("benchmark")) {
+			benchmark = true;
+		}
+
 		po::notify(vm);
 	}
 	catch (const po::error& e) {
@@ -61,5 +68,5 @@ std::optional<std::pair<fs::path, fs::path>> cli_options(int argc, char* argv[])
 		return std::nullopt;
 	}
 
-	return std::pair{ src, dst };
+	return Options{ src, dst, benchmark };
 }

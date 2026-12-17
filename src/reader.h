@@ -4,4 +4,4 @@
 #include <filesystem>
 
 
-void reader(const std::filesystem::path& src, Queue<buffer_size>& buffer);
+void reader(const std::filesystem::path& src, Queue<buffer_size>& buffer, std::exception_ptr& eptr);
