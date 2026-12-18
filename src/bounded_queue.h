@@ -1,12 +1,18 @@
 #pragma once
 #include "config.h"
-#include <mutex>
 #include <condition_variable>
-#include <vector>
-#include <utility>
-#include <ios>
 #include <cstddef>
+#include <ios>
+#include <mutex>
+#include <utility>
+#include <vector>
 
+namespace copytool {
+
+// Fixed-capacity, blocking, thread-safe ring buffer that hands chunks from one producer
+// thread to one consumer thread.
+// Each slot holds a buffer and the number of valid bytes in it. push() and pop() swap
+// buffers with the caller's instead of copying, so nothing is allocated after construction.
 template <std::size_t capacity>
 class Queue {
 public:
@@ -14,74 +20,88 @@ public:
 	Queue(const Queue&) = delete;
 	Queue& operator=(const Queue&) = delete;
 
-	bool push(std::vector<char>& chunk, const std::streamsize& chunk_sz) {
-		std::unique_lock lock(mtx);
-		cv.wait(lock, [this]() { return count != capacity || is_aborted; });
+	// Blocks while the queue is full. Swaps `chunk` into the queue (the caller gets a recycled
+	// buffer back) and records `bytes` as its valid length.
+	// Returns false, without pushing, if the queue was aborted.
+	bool push(std::vector<char>& chunk, std::streamsize bytes) {
+		std::unique_lock lock(mtx_);
+		cv_.wait(lock, [this]() { return count_ != capacity || aborted_; });
 
-		if (is_aborted) return false;
+		if (aborted_) return false;
 
-		buffer_[head].first = chunk_sz;
-		chunk.swap(buffer_[head].second);
+		buffer_[head_].first = bytes;
+		chunk.swap(buffer_[head_].second);
 
-		count++;
-		head = (head + 1) % capacity;
+		count_++;
+		head_ = (head_ + 1) % capacity;
 
 		lock.unlock();
-		cv.notify_all();
+		cv_.notify_all();
 
 		return true;
 	}
 
-	bool pop(std::vector<char>& chunk, std::streamsize& chunk_sz) {
-		std::unique_lock lock(mtx);
-		cv.wait(lock, [this]() { return count != 0 || is_aborted || is_finished; });
+	// Blocks while the queue is empty. Swaps the oldest chunk into `chunk` and sets `bytes`
+	// to its valid length.
+	// Returns false if the queue was aborted, or if it is finished and fully drained.
+	bool pop(std::vector<char>& chunk, std::streamsize& bytes) {
+		std::unique_lock lock(mtx_);
+		cv_.wait(lock, [this]() { return count_ != 0 || aborted_ || finished_; });
 
-		if (is_aborted || (is_finished && count == 0)) return false;
+		if (aborted_ || (finished_ && count_ == 0)) return false;
 
-		chunk_sz = buffer_[tail].first;
-		chunk.swap(buffer_[tail].second);
+		bytes = buffer_[tail_].first;
+		chunk.swap(buffer_[tail_].second);
 
-		count--;
-		tail = (tail + 1) % capacity;
+		count_--;
+		tail_ = (tail_ + 1) % capacity;
 
 		lock.unlock();
-		cv.notify_all();
+		cv_.notify_all();
 
 		return true;
 	}
 
+	// Signals that no more chunks will be pushed. The consumer still receives what is queued.
 	void finish() {
-		std::unique_lock lock(mtx);
-
-		is_finished = true;
+		std::unique_lock lock(mtx_);
+		finished_ = true;
 		lock.unlock();
-		cv.notify_all();
+		cv_.notify_all();
 	}
+
+	// Stops both sides: blocked and future push() and pop() calls return false, and chunks
+	// still queued are discarded.
 	void abort() {
-		std::unique_lock lock(mtx);
-		is_aborted = true;
+		std::unique_lock lock(mtx_);
+		aborted_ = true;
 		lock.unlock();
-		cv.notify_all();
+		cv_.notify_all();
 	}
 
-	bool isFinished() const {
-		std::unique_lock lock(mtx);
-		return is_finished;
+	bool is_finished() const {
+		std::unique_lock lock(mtx_);
+		return finished_;
 	}
 
-	bool isAborted() const {
-		std::unique_lock lock(mtx);
-		return is_aborted;
+	bool is_aborted() const {
+		std::unique_lock lock(mtx_);
+		return aborted_;
 	}
 
 private:
-	std::size_t count = 0;
+	std::size_t count_ = 0;
 	std::vector<std::pair<std::streamsize, std::vector<char>>> buffer_{ buffer_size, std::pair<std::streamsize, std::vector<char>>{0, std::vector<char>(chunk_size)} };
-	std::size_t head = 0;
-	std::size_t tail = 0;
+	std::size_t head_ = 0;
+	std::size_t tail_ = 0;
 
-	bool is_aborted{ false };
-	bool is_finished{ false };
-	mutable std::mutex mtx;
-	std::condition_variable cv;
+	bool aborted_{ false };
+	bool finished_{ false };
+	mutable std::mutex mtx_;
+	std::condition_variable cv_;
 };
+
+// The queue type shared by the reader and the writer.
+using ChunkQueue = Queue<buffer_size>;
+
+} // namespace copytool

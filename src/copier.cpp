@@ -1,39 +1,49 @@
 #include "copier.h"
+#include "bounded_queue.h"
 #include "reader.h"
-#include "writer.h" 
-#include <thread>
-#include<iostream>
+#include "writer.h"
+#include <exception>
 #include <functional>
-namespace fs = std::filesystem;
+#include <iostream>
+#include <thread>
 
-void eptrHelper(std::exception_ptr& eptr) {
-	if (eptr) {
-		try {
-			std::rethrow_exception(eptr);
-		}
-		catch (const std::exception& e) {
-			std::cerr << "Error occured in subthread: " << e.what() << "\n";
-		}
-		catch (...) {
-			std::cerr << "Unknown non-standard exception caught!\n";
-		}
+namespace copytool {
+
+namespace {
+
+// Prints the exception stored by a thread, if any. Rethrowing is the only way to inspect an
+// exception_ptr.
+void report_thread_error(const char* thread_name, const std::exception_ptr& error) {
+	if (!error) return;
+
+	try {
+		std::rethrow_exception(error);
+	}
+	catch (const std::exception& e) {
+		std::cerr << "Error in " << thread_name << " thread: " << e.what() << '\n';
+	}
+	catch (...) {
+		std::cerr << "Unknown non-standard exception in " << thread_name << " thread" << '\n';
 	}
 }
 
-int copier(const fs::path& src, const fs::path& dst) {
-	Queue<buffer_size> buffer;
+} // namespace
 
-	std::exception_ptr r_eptr = nullptr;
-	std::exception_ptr w_eptr = nullptr;
+CopyResult copier(const std::filesystem::path& src, const std::filesystem::path& dst) {
+	ChunkQueue queue;
 
-	std::thread rthread(reader, std::ref(src), std::ref(buffer), std::ref(r_eptr));
-	std::thread wthread(writer, std::ref(dst), std::ref(buffer), std::ref(w_eptr));
-	wthread.join();
-	rthread.join();
+	std::exception_ptr reader_error = nullptr;
+	std::exception_ptr writer_error = nullptr;
 
-	eptrHelper(r_eptr);
-	eptrHelper(w_eptr);
+	std::thread reader_thread(reader, std::ref(src), std::ref(queue), std::ref(reader_error));
+	std::thread writer_thread(writer, std::ref(dst), std::ref(queue), std::ref(writer_error));
+	writer_thread.join();
+	reader_thread.join();
 
-	if (buffer.isAborted()) return 1;
-	return 0;
+	report_thread_error("reader", reader_error);
+	report_thread_error("writer", writer_error);
+
+	return queue.is_aborted() ? CopyResult::failure : CopyResult::success;
 }
+
+} // namespace copytool

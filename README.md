@@ -62,7 +62,7 @@ Exit codes: `0` success, `1` error.
 
 ## How it works
 
-- The reader thread reads up to 32 KB at a time and pushes each chunk, with the number of valid bytes, into a queue of 4 slots.
+- The reader thread reads one chunk at a time (1 MB, set by `chunk_size` in `src/config.h`) and pushes each chunk, with the number of valid bytes, into a queue of 4 slots (`buffer_size`). Both are compile-time constants.
 - The queue blocks the reader when it is full and the writer when it is empty (mutex and condition variable).
 - When the reader reaches end of file it marks the queue finished; the writer drains what is left and stops.
 - If either thread cannot open its file, hits a read or write error, or throws an exception, it aborts the queue so the other thread stops instead of waiting forever.
@@ -79,19 +79,39 @@ Run it from the repo root after building:
 .\tests\copy_acceptance.ps1 -FilePaths C:\path\to\your\file.bin   # also test your own files
 ```
 
-The script uses the Release build (`out/build/x64-release`). Cases: 0 bytes, 1 byte, 1000 bytes, one byte either side of the chunk size (32767, 32768, 32769), 131073 bytes, 7 MB and 700 MB.
+The script uses the Release build (`out/build/x64-release`). Cases: 0 bytes, 1 byte, 1000 bytes, 32767, 32768 and 32769 bytes (around the original 32 KB chunk size), 131073 bytes, 7 MB and 700 MB. The cases around the current 1 MB chunk (1048575, 1048576, 1048577) are not in the script yet.
 
 Not covered yet: failure-path cases (missing source, existing destination), a timeout for hangs, and unit tests for the queue.
 
 ## Benchmarking
 
-`-b` copies the file twice: `std::filesystem` writes `<destination>.std` and the tool writes `<destination>`, and each time is printed. Delete both outputs before running again.
+`-b` copies the file twice: `std::filesystem::copy` writes `<destination>.std` and the tool writes `<destination>`, and each time is printed (the chunk size is printed to stderr). Delete both outputs before running again.
 
 ```
 out\build\x64-release\src\copy-tool-cli.exe -b big.bin out1.bin
 ```
 
-Use a Release build and a file of at least 0.5 GB. A single run is only a rough indication: the standard-library copy runs first and warms the OS file cache, and one sample is noisy. For conclusions, repeat several runs, alternate the order, and compare medians. Chunk size and queue depth (`src/config.h`) are the parameters to vary.
+`tests/benchmark.ps1` does this on random data and repeats it. It builds one random source file in a temp folder, runs `-b` several times with fresh destinations, and cleans up:
+
+```powershell
+.\tests\benchmark.ps1 -Size 1GB -Count 5
+```
+
+`-Size` is the file size in bytes and `-Count` the number of runs. Use the Release build.
+
+### Results
+
+1 GB random file, Release build, 5 runs per row, median shown. Source and destination are on the same drive (the temp folder), queue depth 4. In every run `std::filesystem::copy` ran first.
+
+| Chunk size | `std::filesystem::copy` | copy-tool-cli |
+|---|---|---|
+| 32 KB | 423 ms | 1135 ms |
+| 1 MB | 519 ms | 1341 ms |
+| 4 MB | 400 ms | 1153 ms |
+
+The tool is about 2.6 to 2.9 times slower than `std::filesystem::copy`, and changing the chunk size from 32 KB to 4 MB did not change its time (the run-to-run ranges overlap). So the hand-off between the threads is not the bottleneck. A likely reason for the gap is that `std::filesystem::copy` on Windows copies inside the kernel, while this tool passes every byte through user memory and the C++ streams. That reason is untested: the next steps are to time a single-threaded read-and-write loop, a read-only pass and a write-only pass, and to try unbuffered streams.
+
+The standard-library copy runs first in every run and leaves dirty pages behind, and its time varies a lot between runs (293 to 667 ms), so treat the ratio as approximate.
 
 
 ## Project layout
@@ -108,6 +128,7 @@ src/
   config.h           chunk size and queue depth
 tests/
   copy_acceptance.ps1   copies generated files and compares hashes
+  benchmark.ps1         runs -b on a random file several times
 conanfile.txt        dependencies (Boost, only program_options is built)
 CMakePresets.json    build presets
 out/                 generated files, do not commit

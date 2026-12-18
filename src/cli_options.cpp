@@ -1,15 +1,18 @@
-#include"cli_options.h"
-#include<boost/program_options.hpp>
-#include<iostream>
-#include<string>
+#include "cli_options.h"
+#include <boost/program_options.hpp>
+#include <filesystem>
+#include <iostream>
+#include <string>
 
 namespace fs = std::filesystem;
 namespace po = boost::program_options;
 
+namespace copytool {
+
 std::optional<Options> cli_options(int argc, char* argv[]) {
 	po::options_description visible("Options");
 	visible.add_options()
-		("benchmark,b", "use std::filesystem::copy")
+		("benchmark,b", "development option: also time std::filesystem::copy")
 		("help,h", "show this help message");
 
 	po::options_description hidden("Positional");
@@ -70,3 +73,5 @@ std::optional<Options> cli_options(int argc, char* argv[]) {
 
 	return Options{ src, dst, benchmark };
 }
+
+} // namespace copytool

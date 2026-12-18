@@ -1,44 +1,42 @@
 #include "reader.h"
-#include <string>
 #include <fstream>
 #include <iostream>
-#include <exception>
+#include <vector>
 
+namespace copytool {
 
-#pragma warning(push)
-#pragma warning(disable : 4702)
-
-namespace fs = std::filesystem;
-
-void reader(const fs::path& src, Queue<buffer_size>& buffer, std::exception_ptr& eptr) {
+void reader(const std::filesystem::path& src, ChunkQueue& queue, std::exception_ptr& error) {
 	try {
-		std::ifstream inFile(src, std::ios::binary);
+		std::ifstream in_file(src, std::ios::binary);
 
-		if (!inFile.is_open()) {
-			buffer.abort();
+		if (!in_file.is_open()) {
+			queue.abort();
 			std::cerr << "Failed to open source path \"" << src.string() << "\"" << '\n';
 			return;
 		}
 
-		std::vector<char> ch(chunk_size);
-		std::streamsize chunk_sz = 0;
-		while (inFile.read(ch.data(), ch.size()) || inFile.gcount() > 0) {
-			chunk_sz = inFile.gcount();
-			if (!buffer.push(ch, chunk_sz)) return; 
+		std::vector<char> chunk(chunk_size);
+		std::streamsize bytes = 0;
+		while (in_file.read(chunk.data(), chunk.size()) || in_file.gcount() > 0) {
+			bytes = in_file.gcount();
+			// push() fails only when the queue was aborted; whoever aborted it reported why.
+			if (!queue.push(chunk, bytes)) return;
 		}
 
-		if ((!inFile.eof() && inFile.fail()) || inFile.bad()) {
-			std::cerr << "Error while trying to read from source." << "\n";
-			buffer.abort();
+		// read() sets failbit together with eofbit at a normal end of file, so only a failure
+		// without eofbit, or badbit, is a real read error.
+		if ((!in_file.eof() && in_file.fail()) || in_file.bad()) {
+			std::cerr << "Error while trying to read from source." << '\n';
+			queue.abort();
 			return;
 		}
 
-		buffer.finish();
+		queue.finish();
 	}
 	catch (...) {
-		eptr = std::current_exception();
-		buffer.abort();
+		error = std::current_exception();
+		queue.abort();
 	}
 }
 
-#pragma warning(pop)
+} // namespace copytool
